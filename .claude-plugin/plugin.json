@@ -1,7 +1,7 @@
 {
   "name": "repo2reel",
   "description": "Turn your project into a demo reel (4:5, 9:16, 1:1, 16:9, GIF) and a LinkedIn post.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": { "name": "Guilherme Schulz" },
   "repository": "https://github.com/GuilhermeSchulz/repo2reel",
   "license": "MIT",

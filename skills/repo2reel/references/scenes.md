@@ -73,4 +73,4 @@ Most steps accept `after: ms` (pause after the action) and scroll accepts `ms` (
 - **Selector timeout:** the error names the step. Open the page, find a stable selector, rerun only that scene: `npx repo2reel record add-task && npx repo2reel compose`.
 - **Blank first frames:** add `{ waitFor: '.content' }` as the first step, or put it in `prepare`.
 - **Text too small in 4:5 or 9:16 with desktop:** use `viewport: { width: 1100, height: 760 }` or record a `mobile` version too (`--device mobile --out reel-mobile`).
-- **Fonts:** captions use Inter if installed, else a system bold font. Set `brand.fontFile` to any .ttf/.otf.
+- **Fonts:** captions are drawn by the browser in Inter if installed, else the system's bold sans-serif. Set `brand.font` to any installed font family, e.g. `brand: { font: '"Poppins", sans-serif' }`.

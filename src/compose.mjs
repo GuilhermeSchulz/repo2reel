@@ -18,56 +18,65 @@ export function probe(file) {
   return { w: j.streams[0].width, h: j.streams[0].height, duration: Number(j.format.duration) }
 }
 
-export function findFont(preferred) {
-  const candidates = [
-    preferred,
-    '/usr/share/fonts/opentype/inter/Inter-Bold.otf',
-    '/usr/share/fonts/truetype/inter/Inter-Bold.ttf',
-    '/Library/Fonts/Inter-Bold.ttf',
-    '/System/Library/Fonts/Supplemental/Arial Bold.ttf',
-    'C:/Windows/Fonts/segoeuib.ttf',
-    'C:/Windows/Fonts/arialbd.ttf',
-    '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
-  ].filter(Boolean)
-  for (const f of candidates) if (existsSync(f)) return f
-  for (const pattern of ['Inter:bold', 'sans:bold']) {
-    try {
-      const f = execFileSync('fc-match', ['-f', '%{file}', pattern]).toString().trim()
-      if (f && existsSync(f)) return f
-    } catch {}
+const FONT_STACK = 'Inter, "SF Pro Display", -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+const html = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+
+/**
+ * Draws text as transparent PNGs with Chromium. ffmpeg's drawtext filter is
+ * missing from some builds (Homebrew's, for one), and the browser gives real
+ * typography: any font, emoji, accents, proper wrapping.
+ */
+class TextRenderer {
+  constructor(browser, dir, brand) {
+    this.browser = browser
+    this.dir = dir
+    this.family = (brand.font ?? FONT_STACK).replace(/"/g, "'")
+    this.color = brand.text ?? '#ffffff'
+    this.n = 0
   }
-  throw new Error('No bold font found for captions. Set brand.fontFile to a .ttf/.otf file.')
-}
 
-/** Escapes text for drawtext inside single quotes of a filtergraph. */
-function esc(text) {
-  return String(text).replace(/\\/g, '\\\\\\\\').replace(/'/g, '\u2019').replace(/:/g, '\\:').replace(/%/g, '\\%').replace(/,/g, '\\,')
-}
-
-function escPath(p) {
-  return p.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'")
-}
-
-function wrap(text, max) {
-  const lines = ['']
-  for (const word of String(text).split(/\s+/)) {
-    const cur = lines[lines.length - 1]
-    if (cur && (cur + ' ' + word).length > max) lines.push(word)
-    else lines[lines.length - 1] = cur ? `${cur} ${word}` : word
+  async render({ W, text, size, side = 60, opacity = 1 }) {
+    if (!this.page) this.page = await this.browser.newPage({ deviceScaleFactor: 1, viewport: { width: W, height: 400 } })
+    await this.page.setViewportSize({ width: W, height: 400 })
+    const pad = Math.round(size * 0.25)
+    await this.page.setContent(`<html><body style="margin:0;background:transparent">
+      <div id="t" style="width:${W}px;box-sizing:border-box;padding:${pad}px ${side}px;text-align:center;
+        color:${this.color};opacity:${opacity};font:700 ${size}px/1.25 ${this.family};letter-spacing:-0.01em;
+        text-shadow:0 2px 14px rgba(0,0,0,.28);overflow-wrap:break-word">${html(text)}</div></body></html>`)
+    await this.page.evaluate(() => document.fonts?.ready)
+    const file = path.join(this.dir, `.text-${process.pid}-${this.n++}.png`)
+    const box = await this.page.locator('#t').boundingBox()
+    await this.page.locator('#t').screenshot({ path: file, omitBackground: true })
+    return { file, h: Math.round(box.height) }
   }
-  return lines
+
+  async close() {
+    await this.page?.close().catch(() => {})
+  }
 }
 
-/** Centered text that slides up as it fades in and fades out at the end. */
-function animatedText(rows, { size, top, height, start, end, color = 'white', font }) {
-  const lineH = Math.round(size * 1.25)
-  const y0 = Math.round(top + (height - rows.length * lineH) / 2)
-  const fadeOut = Math.min(0.25, (end - start) / 3)
-  const alpha = `min(${easeOut(start, 0.35)}\\,clip((${num(end)}-t)/${num(fadeOut)}\\,0\\,1))`
-  return rows.map((row, i) =>
-    `drawtext=fontfile='${escPath(font)}':text='${esc(row)}':fontsize=${size}:fontcolor=${color}:` +
-    `x=(w-text_w)/2:y=${y0 + i * lineH}+${Math.round(size * 0.5)}*(1-${easeOut(start, 0.35)}):` +
-    `alpha='${alpha}':enable='between(t\\,${num(start)}\\,${num(end)})'`)
+/**
+ * Lays text images over the label `from`: each one fades in sliding up a little,
+ * and fades out at its end. Returns the extra ffmpeg inputs and filters.
+ */
+function textLayers(blocks, { firstInput, from, to, fps }) {
+  const inputs = []
+  const filters = []
+  let cur = from
+  blocks.forEach((b, i) => {
+    const s = b.start
+    const e = b.end
+    const fo = Math.max(0.05, Math.min(0.25, (e - s) / 3))
+    const y = Math.round(b.top + (b.height - b.h) / 2)
+    const slide = Math.round(b.size * 0.5)
+    inputs.push('-loop', '1', '-framerate', String(fps), '-i', b.file)
+    const next = i === blocks.length - 1 ? to : `tx${i}`
+    filters.push(`[${firstInput + i}:v]format=rgba,fade=t=in:st=${num(s)}:d=0.35:alpha=1,fade=t=out:st=${num(e - fo)}:d=${num(fo)}:alpha=1[tl${i}]`)
+    filters.push(`[${cur}][tl${i}]overlay=x=0:y='${y}+${slide}*(1-${easeOut(s, 0.35)})':eval=frame:enable='between(t\\,${num(s)}\\,${num(e)})'[${next}]`)
+    cur = next
+  })
+  if (!blocks.length) filters.push(`[${from}]null[${to}]`)
+  return { inputs, filters }
 }
 
 function encodeArgs(fps) {
@@ -104,30 +113,32 @@ function screenVideo(sceneDir, timeline, out, fps) {
 }
 
 /** Device frame on the brand background, captions above, optional title intro. */
-function framed({ screen, captions, L, stage, geo, intro, fps, font, bgColor, out }) {
+async function framed({ screen, captions, L, stage, geo, intro, fps, text, bgColor, out }) {
   const { duration: screenDur } = probe(screen)
   const I = intro ? Number(intro.seconds ?? 1.6) : 0
   const total = I + screenDur
-  const chars = Math.round(L.W / (L.size * 0.56))
-  const text = []
+  const blocks = []
   if (intro) {
-    const titleSize = Math.round(L.size * 1.5)
-    const rows = wrap(intro.title, Math.round(L.W / (titleSize * 0.56)))
-    const block = rows.length * titleSize * 1.25
-    text.push(...animatedText(rows, { size: titleSize, top: (L.H - block) / 2 - L.size, height: block, start: 0.1, end: I + 0.15, font }))
+    const size = Math.round(L.size * 1.5)
+    const t = await text.render({ W: L.W, text: intro.title, size, side: L.side })
+    blocks.push({ ...t, size, top: (L.H - t.h) / 2 - L.size, height: t.h, start: 0.1, end: I + 0.15 })
     if (intro.subtitle) {
-      text.push(...animatedText([intro.subtitle], { size: Math.round(L.size * 0.75), top: (L.H + block) / 2, height: L.size, start: 0.35, end: I + 0.15, color: 'white@0.85', font }))
+      const sub = Math.round(L.size * 0.75)
+      const u = await text.render({ W: L.W, text: intro.subtitle, size: sub, side: L.side, opacity: 0.85 })
+      blocks.push({ ...u, size: sub, top: (L.H + t.h) / 2 - L.size * 0.6, height: u.h, start: 0.35, end: I + 0.15 })
     }
   }
   for (const c of captions) {
     const start = I + c.start + (c.start < 0.05 ? 0.25 : 0)
-    text.push(...animatedText(wrap(c.text, chars), { size: L.size, top: geo.captionTop, height: geo.captionH, start, end: I + c.end, font }))
+    const t = await text.render({ W: L.W, text: c.text, size: L.size, side: L.side })
+    blocks.push({ ...t, size: L.size, top: geo.captionTop, height: geo.captionH, start, end: I + c.end })
   }
   const slide = Math.round(L.H * 0.06)
   const enter = intro
     ? [`[dev0]fade=in:st=0:d=0.45:alpha=1,setpts=PTS+${num(I)}/TB[dev]`,
         `[bg][dev]overlay=x=${geo.x}:y='${geo.y}+${slide}*(1-${easeOut(I, 0.6)})':eval=frame:eof_action=repeat[b]`]
     : [`[dev0]null[dev]`, `[bg][dev]overlay=x=${geo.x}:y=${geo.y}:eof_action=repeat[b]`]
+  const layers = textLayers(blocks, { firstInput: 4, from: 'b', to: 'bt', fps })
   const graph = [
     `[3:v]scale=${geo.sw}:${geo.sh},format=rgba[s]`,
     `[2:v]format=gray,scale=${geo.sw}:${geo.sh}[m]`,
@@ -138,25 +149,29 @@ function framed({ screen, captions, L, stage, geo, intro, fps, font, bgColor, ou
     `[d0][fr]overlay=0:0:format=auto[dev0]`,
     `[0:v]trim=duration=${num(total)},setpts=PTS-STARTPTS[bg]`,
     ...enter,
-    `[b]${text.length ? text.join(',') + ',' : ''}fade=out:st=${num(Math.max(0, total - 0.45))}:d=0.45:color=${bgColor},format=yuv420p[v]`
+    ...layers.filters,
+    `[bt]fade=out:st=${num(Math.max(0, total - 0.45))}:d=0.45:color=${bgColor},format=yuv420p[v]`
   ].join(';')
   ff(['-loop', '1', '-framerate', String(fps), '-i', stage.bg, '-loop', '1', '-framerate', String(fps), '-i', stage.frame,
-    '-i', stage.mask, '-i', screen, '-filter_complex', graph, '-map', '[v]', '-t', num(total), ...encodeArgs(fps), out])
+    '-i', stage.mask, '-i', screen, ...layers.inputs, '-filter_complex', graph, '-map', '[v]', '-t', num(total), ...encodeArgs(fps), out])
   return out
 }
 
 /** Title card: big title and smaller lines on the brand background. */
-function card({ L, stage, lines, seconds, fps, font, out }) {
-  const text = []
-  const titleSize = Math.round(L.size * 1.6)
-  const rows = wrap(lines[0], Math.round(L.W / (titleSize * 0.56)))
-  const block = rows.length * titleSize * 1.25
-  text.push(...animatedText(rows, { size: titleSize, top: (L.H - block) / 2 - L.size * 0.8, height: block, start: 0.15, end: seconds + 1, font }))
-  lines.slice(1).filter(Boolean).forEach((line, i) => {
-    const size = Math.round(L.size * 0.75)
-    text.push(...animatedText(wrap(line, Math.round(L.W / (size * 0.56))), { size, top: (L.H + block) / 2 + i * size * 1.6, height: size, start: 0.4 + i * 0.2, end: seconds + 1, color: 'white@0.88', font }))
-  })
-  ff(['-loop', '1', '-framerate', String(fps), '-i', stage.bg, '-vf', `${text.join(',')},format=yuv420p`, '-t', num(seconds), ...encodeArgs(fps), out])
+async function card({ L, stage, lines, seconds, fps, text, out }) {
+  const size = Math.round(L.size * 1.6)
+  const title = await text.render({ W: L.W, text: lines[0], size, side: L.side })
+  const blocks = [{ ...title, size, top: (L.H - title.h) / 2 - L.size * 0.8, height: title.h, start: 0.15, end: seconds + 1 }]
+  let y = (L.H + title.h) / 2 - L.size * 0.6
+  for (const [i, line] of lines.slice(1).filter(Boolean).entries()) {
+    const sub = Math.round(L.size * 0.75)
+    const t = await text.render({ W: L.W, text: line, size: sub, side: L.side, opacity: 0.88 })
+    blocks.push({ ...t, size: sub, top: y, height: t.h, start: 0.4 + i * 0.2, end: seconds + 1 })
+    y += t.h
+  }
+  const layers = textLayers(blocks, { firstInput: 1, from: 'bg', to: 'bt', fps })
+  const graph = [`[0:v]trim=duration=${num(seconds)},setpts=PTS-STARTPTS[bg]`, ...layers.filters, `[bt]format=yuv420p[v]`].join(';')
+  ff(['-loop', '1', '-framerate', String(fps), '-i', stage.bg, ...layers.inputs, '-filter_complex', graph, '-map', '[v]', '-t', num(seconds), ...encodeArgs(fps), out])
   return out
 }
 
@@ -207,12 +222,12 @@ export async function compose(cfg, only = [], log = console.log) {
     .filter((s) => !only.length || only.includes(s.name))
     .filter((s) => existsSync(path.join(framesRoot, s.name, 'timeline.json')))
   if (!scenes.length) throw new Error(`Nothing recorded in ${framesRoot}. Run \`repo2reel record\` first.`)
-  const font = findFont(cfg.brand.fontFile)
   const bgColor = hex(cfg.brand.background[0])
   const layouts = cfg.formats.filter((f) => LAYOUTS[f]).map((f) => LAYOUTS[f])
   const gifFrom = layouts.find((L) => L.id === (cfg.device === 'mobile' ? '1x1' : '16x9')) ?? layouts[0]
   const urlText = cfg.brand.url || new URL(cfg.app.url ?? 'http://localhost').host
   const browser = await launchBrowser(cfg.browser)
+  const text = new TextRenderer(browser, work, cfg.brand)
   const manifest = { brand: cfg.brand, device: cfg.device, out: cfg.out, scenes: [], reel: {} }
   const perLayout = Object.fromEntries(layouts.map((L) => [L.id, []]))
   try {
@@ -230,7 +245,7 @@ export async function compose(cfg, only = [], log = console.log) {
       for (const L of layouts) {
         const geo = placeDevice(L, device, w, h)
         const stage = await renderStage(browser, { dir: work, L, device, geo, brand: cfg.brand, urlText })
-        files[L.id] = framed({ screen, captions, L, stage, geo, intro, fps: cfg.fps, font, bgColor, out: path.join(cfg.out, `${scene.name}-${L.id}.mp4`) })
+        files[L.id] = await framed({ screen, captions, L, stage, geo, intro, fps: cfg.fps, text, bgColor, out: path.join(cfg.out, `${scene.name}-${L.id}.mp4`) })
         perLayout[L.id].push(files[L.id])
       }
       if (cfg.formats.includes('gif') && gifFrom) files.gif = gif(files[gifFrom.id], path.join(cfg.out, `${scene.name}.gif`), gifFrom.id === '16x9' ? 800 : 540)
@@ -243,9 +258,9 @@ export async function compose(cfg, only = [], log = console.log) {
     for (const L of layouts) {
       const stage = await renderStage(browser, { dir: work, L, device: cfg.device, geo: placeDevice(L, cfg.device, 100, 100), brand: cfg.brand, urlText })
       const parts = []
-      if (cfg.intro) parts.push(card({ L, stage, lines: [cfg.brand.title, cfg.brand.tagline], seconds: 2.2, fps: cfg.fps, font, out: path.join(work, `intro-${L.id}.mp4`) }))
+      if (cfg.intro) parts.push(await card({ L, stage, lines: [cfg.brand.title, cfg.brand.tagline], seconds: 2.2, fps: cfg.fps, text, out: path.join(work, `intro-${L.id}.mp4`) }))
       parts.push(...perLayout[L.id])
-      if (cfg.outro) parts.push(card({ L, stage, lines: [cfg.brand.title, cfg.brand.url, cfg.brand.cta], seconds: 2.6, fps: cfg.fps, font, out: path.join(work, `outro-${L.id}.mp4`) }))
+      if (cfg.outro) parts.push(await card({ L, stage, lines: [cfg.brand.title, cfg.brand.url, cfg.brand.cta], seconds: 2.6, fps: cfg.fps, text, out: path.join(work, `outro-${L.id}.mp4`) }))
       if (parts.length < 2) continue
       manifest.reel[L.id] = joinWithTransitions(parts, path.join(cfg.out, `reel-${L.id}.mp4`), cfg.fps, cfg.transition)
     }
@@ -255,6 +270,7 @@ export async function compose(cfg, only = [], log = console.log) {
     if (manifest.reel['4x5']) manifest.reel.duration = probe(manifest.reel['4x5']).duration
     for (const [k, f] of Object.entries(manifest.reel)) if (typeof f === 'string') log(`✓ ${path.relative(process.cwd(), f)}`)
   } finally {
+    await text.close()
     await browser.close().catch(() => {})
   }
   writeFileSync(path.join(cfg.out, 'manifest.json'), JSON.stringify(manifest, null, 2))

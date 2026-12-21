@@ -121,7 +121,7 @@ repo2reel init                 starter config for this project
 repo2reel record [scene...]    record only (redo one scene by name)
 repo2reel compose [scene...]   render the formats again (change captions or colors without re-recording)
 repo2reel post [--lang pt]     post brief + draft
-repo2reel doctor               check ffmpeg, Chromium and fonts
+repo2reel doctor               check Node, ffmpeg and Chromium
 
 Options: --config, --out, --device desktop|mobile, --formats 4x5,9x16,1x1,16x9,gif,screen, --slow
 ```

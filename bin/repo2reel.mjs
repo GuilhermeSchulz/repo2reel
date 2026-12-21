@@ -16,7 +16,7 @@ Usage
   repo2reel record [scene...]    record scenes with Chromium
   repo2reel compose [scene...]   render 4:5, 9:16, 1:1, 16:9, GIF from the recording
   repo2reel post                 write post-brief.md and a draft post
-  repo2reel doctor               check ffmpeg, Chromium and fonts
+  repo2reel doctor               check Node, ffmpeg and Chromium
 
 Options
   -c, --config <file>   config file (default: reel.config.mjs)
@@ -115,7 +115,12 @@ async function doctor() {
     await b.close()
     return v
   })
-  await check('Caption font', async () => (await import('../src/compose.mjs')).findFont())
+  await check('ffmpeg filters', () => {
+    const list = execFileSync('ffmpeg', ['-hide_banner', '-filters']).toString()
+    const missing = ['xfade', 'overlay', 'alphamerge', 'fade', 'palettegen'].filter((f) => !new RegExp(`\\s${f}\\s`).test(list))
+    if (missing.length) throw new Error(`missing ${missing.join(', ')} (install a fuller ffmpeg build)`)
+    return 'xfade, overlay, alphamerge, fade, palettegen'
+  })
   if (!ok) process.exitCode = 1
 }
 

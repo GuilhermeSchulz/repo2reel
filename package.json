@@ -1,6 +1,6 @@
 {
   "name": "repo2reel",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Turn your repo into a LinkedIn-ready demo reel and post. An agent skill + CLI that records your app with Playwright and renders 4:5, 9:16, 1:1, 16:9 and GIF.",
   "type": "module",
   "bin": { "repo2reel": "bin/repo2reel.mjs" },
