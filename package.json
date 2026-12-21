@@ -9,7 +9,7 @@
   "scripts": {
     "example": "node bin/repo2reel.mjs --config examples/taskboard/reel.config.mjs",
     "example:mobile": "node bin/repo2reel.mjs --config examples/taskboard/reel.config.mjs --device mobile --out examples/taskboard/reel-mobile",
-    "test": "node --test test/"
+    "test": "node --test test/*.test.mjs"
   },
   "keywords": ["demo", "video", "gif", "linkedin", "playwright", "ffmpeg", "agent-skill", "claude-code", "screen-recording", "portfolio", "readme"],
   "license": "MIT",

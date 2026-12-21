@@ -1,0 +1,11 @@
+{
+  "name": "repo2reel",
+  "owner": { "name": "Guilherme Schulz" },
+  "plugins": [
+    {
+      "name": "repo2reel",
+      "source": "./",
+      "description": "Turn your project into a demo reel and a LinkedIn post."
+    }
+  ]
+}

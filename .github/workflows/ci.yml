@@ -1,0 +1,30 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm test
+      - name: Install ffmpeg and Chromium
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg fonts-inter
+          npx playwright install --with-deps chromium
+      - run: node bin/repo2reel.mjs doctor
+      # Records the example app end to end and keeps the videos as an artifact.
+      - run: node bin/repo2reel.mjs -c examples/taskboard/reel.config.mjs -f 16x9,4x5,gif
+      - uses: actions/upload-artifact@v4
+        with:
+          name: taskboard-reel
+          path: |
+            examples/taskboard/reel/*.mp4
+            examples/taskboard/reel/*.gif
+            examples/taskboard/reel/*.md

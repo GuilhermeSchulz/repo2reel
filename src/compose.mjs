@@ -224,10 +224,12 @@ export async function compose(cfg, only = [], log = console.log) {
       const files = {}
       if (cfg.formats.includes('screen')) copyFileSync(screen, (files.screen = path.join(cfg.out, `${scene.name}-screen.mp4`)))
       const { w, h } = probe(screen)
+      // The frame follows how the scene was recorded, even if the config changed since.
+      const device = timeline.device ?? cfg.device
       const intro = scene.title ? { title: scene.title, subtitle: scene.subtitle ?? cfg.brand.title } : null
       for (const L of layouts) {
-        const geo = placeDevice(L, cfg.device, w, h)
-        const stage = await renderStage(browser, { dir: work, L, device: cfg.device, geo, brand: cfg.brand, urlText })
+        const geo = placeDevice(L, device, w, h)
+        const stage = await renderStage(browser, { dir: work, L, device, geo, brand: cfg.brand, urlText })
         files[L.id] = framed({ screen, captions, L, stage, geo, intro, fps: cfg.fps, font, bgColor, out: path.join(cfg.out, `${scene.name}-${L.id}.mp4`) })
         perLayout[L.id].push(files[L.id])
       }

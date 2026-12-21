@@ -25,7 +25,7 @@ export async function startApp(app, log = () => {}) {
   if (!app.start) throw new Error(`Nothing answers at ${app.url}. Start your app, or set app.start in the config.`)
   log(`Starting: ${app.start}`)
   const child = spawn(app.start, {
-    shell: true, cwd: app.cwd ?? process.cwd(), env: { ...process.env, ...(app.env ?? {}) },
+    shell: true, cwd: app.cwd, env: { ...process.env, ...(app.env ?? {}) },
     stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32'
   })
   let output = ''

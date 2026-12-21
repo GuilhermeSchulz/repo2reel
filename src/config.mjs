@@ -33,6 +33,7 @@ export function normalize(raw, root, overrides = {}) {
   const app = { ...(cfg.app ?? {}) }
   if (!app.url && !app.serve) throw new Error('Config needs app.url (or app.serve for a static folder).')
   if (app.serve) app.serve = path.resolve(root, app.serve)
+  app.cwd = path.resolve(root, app.cwd ?? '.')
   const brand = {
     title: pkg?.name ?? path.basename(root),
     tagline: pkg?.description ?? '',
