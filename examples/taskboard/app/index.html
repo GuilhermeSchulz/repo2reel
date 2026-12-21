@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taskboard</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">◆</span> Taskboard</div>
+  <nav><a class="active" href="#">Board</a><a href="#stats">Insights</a></nav>
+  <div class="avatar" title="You">GS</div>
+</header>
+
+<main>
+  <section class="hero">
+    <div>
+      <h1>Sprint 14</h1>
+      <p class="muted"><span id="count-open">0</span> open · <span id="count-done">0</span> done this week</p>
+    </div>
+    <form id="add" autocomplete="off">
+      <input id="new-task" name="task" placeholder="Add a task and press Enter" aria-label="New task">
+      <select id="new-tag" aria-label="Tag">
+        <option value="feature">Feature</option>
+        <option value="bug">Bug</option>
+        <option value="design">Design</option>
+      </select>
+      <button type="submit">Add</button>
+    </form>
+  </section>
+
+  <section class="filters" aria-label="Filters">
+    <button class="chip active" data-filter="all">All</button>
+    <button class="chip" data-filter="feature">Features</button>
+    <button class="chip" data-filter="bug">Bugs</button>
+    <button class="chip" data-filter="design">Design</button>
+  </section>
+
+  <section class="board">
+    <div class="col" data-col="todo"><h2>To do <span class="n"></span></h2><ul></ul></div>
+    <div class="col" data-col="doing"><h2>In progress <span class="n"></span></h2><ul></ul></div>
+    <div class="col" data-col="done"><h2>Done <span class="n"></span></h2><ul></ul></div>
+  </section>
+
+  <section id="stats" class="stats">
+    <h2>Insights</h2>
+    <div class="cards">
+      <div class="stat"><span class="big" id="velocity">0</span><span class="muted">tasks closed this week</span></div>
+      <div class="stat"><span class="big">2.4d</span><span class="muted">average cycle time</span></div>
+      <div class="stat"><span class="big">92%</span><span class="muted">sprint on track</span></div>
+    </div>
+    <div class="chart" aria-label="Tasks closed per day"></div>
+    <h3>Activity</h3>
+    <ul class="activity"></ul>
+  </section>
+</main>
+<div class="toast" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+node_modules/
+reel/.frames/
+reel/.work/
+**/reel/.frames/
+**/reel/.work/
+examples/taskboard/reel*/
+*.log
+.DS_Store
